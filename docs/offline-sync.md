@@ -1,5 +1,7 @@
 # Technician offline synchronization
 
+The [offline sequence](workflow-sequences.md#5-offline-mutation-and-synchronization) traces an edit from the local transaction to the server receipt. The [test guide](testing.md#technician-mobile) covers local queue and HTTPS integration verification.
+
 Phase 5 implements protocol 1. Native-device acceptance remains conditional. The local workflow requires a new Android/iOS build with Expo SQLite and SQLCipher. Create an authorized download by signing in, selecting a Technician workspace over HTTPS, and checking the last download in **Sync**.
 
 | Available offline | Requires the API |

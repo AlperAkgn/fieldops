@@ -1,0 +1,11 @@
+services:
+  postgres:
+    command: ["postgres", "-c", "fieldops.seed_environment=local_portfolio"]
+  api:
+    image: fieldops-api:portfolio
+    environment:
+      Cors__AllowedOrigins__0: https://localhost:5188
+  migrate:
+    image: fieldops-api:portfolio
+  minio:
+    image: fieldops-minio:portfolio

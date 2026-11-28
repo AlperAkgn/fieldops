@@ -1,5 +1,7 @@
 # FIELDOPS — PHASE 7 GITHUB ACTIONS CI REMEDIATION REPORT
 
+Later hosted verification succeeded for the remediation commit and the Phase 7 merge commit. This report preserves the earlier failed run and local investigation. [Branch CI](https://github.com/AlperAkgn/fieldops/actions/runs/44713977533) · [Main CI](https://github.com/AlperAkgn/fieldops/actions/runs/44716011106)
+
 Verified locally on 2026-11-20, branch `feat/security-observability`, starting from `8ab7936`. The existing hosted run used that commit. [Hosted run](https://github.com/AlperAkgn/fieldops/actions/runs/44193183423)
 
 ## 1. Web CI exact failure

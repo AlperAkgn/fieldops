@@ -28,7 +28,9 @@ Configure `Telemetry__OtlpEndpoint` as the HTTPS origin of an approved private O
 
 ## Dependency gate
 
-After `npm ci`, verify the full tree with `npm audit --audit-level=high` and inspect the production graph with `npm audit --omit=dev --json`. The current picomatch High advisory fails the full gate. Keep glob inputs confined to trusted repository and build configuration. Production bundle inspection characterizes exposure, and a verified upstream update is still required to close the advisory. [Current dependency evidence](phase-7-final-quality-gate-remediation.md#4-p7-08-dependency-inventory)
+After `npm ci`, run the CI command `npm audit --audit-level=high`. On 2026-11-25 it exited 0 because the tree contained zero High or Critical entries. The full report (`npm audit --json`) and the production-classified report (`npm audit --omit=dev --json`) used the default threshold and both exited 1. They reported 30 and 3 Moderate entries respectively, including affected dependents of `glob` and `minimatch`. Keep glob inputs confined to trusted repository and build configuration, and review compatible upstream fixes. [Dated audit evidence](security.md#portfolio-verification-boundary)
+
+The picomatch advisory GHSA-fc5q-39xc-vjpf caused a hosted CI failure before its withdrawal on 2026-11-18. The subsequent audit cleared P7-08 under the existing CI threshold. [Official withdrawal](https://github.com/advisories/GHSA-fc5q-39xc-vjpf) · [Hosted CI history](phase-7-hosted-ci-remediation.md)
 
 ## Incident recovery
 
@@ -76,3 +78,9 @@ node infrastructure/scripts/phase7-benchmark.mjs --slow-download
 ```
 
 Recreate the isolated API with its ordinary Compose files after the drill. The proxy forwards signed requests to the local MinIO service. It delays either provider headers or the body after eight bytes, then checks that provider and client streams close. The drill creates only synthetic attachments. [Remediation measurements](phase-7-quality-gate-remediation.md)
+
+## Portfolio review and future release checklist
+
+For the local portfolio review, record the inspected commit, repeat the clean setup and migration, sign in with a generated demo credential, run the browser workflow and read the latest audit output. Keep the local TLS certificate, seed credentials, native signing files and database backups outside Git. The dedicated portfolio database uses synthetic records.
+
+For a future authorized hosted release, verify staging TLS and origin/proxy configuration, review NuGet/npm and full container scan results, and rehearse restoring the database, private bucket and protected keys together. Use separate development and distribution signing credentials. Verify application identifiers, upgrade behavior, SQLCipher, OS backup handling, physical-device lifecycle and push delivery before distributing a signed native build. Provisioning and publishing are outside the portfolio scope.

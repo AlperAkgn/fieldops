@@ -1,5 +1,7 @@
 # API contracts
 
+The portfolio uses the same versioned API. The [workflow sequences](workflow-sequences.md) connect endpoint behavior to persistence, authorization and delivery. The portfolio's development OpenAPI schema is available at `https://localhost:5488/openapi/v1.json`.
+
 ## Health and development OpenAPI
 
 | Method/path | Purpose | Access |
@@ -122,7 +124,7 @@ Schedule and assignment commands use these request shapes. Replace the IDs and e
 
 Valid state transitions are Draft → Scheduled or Cancelled, Scheduled → Assigned or Cancelled, Assigned → InProgress or Cancelled, InProgress → OnHold or Completed, and OnHold → InProgress or Cancelled. Completed and Cancelled are terminal. Schedule and assignment changes can retain the current state while it remains editable. Availability checks use half-open intervals `[start,end)` for technician memberships within the active organization.
 
-## Planned endpoint/policy map
+## Endpoint and policy map
 
 | Group and routes | Minimum policy and resource constraint | Phase |
 | --- | --- | --- |

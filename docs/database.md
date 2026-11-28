@@ -1,8 +1,8 @@
 # Database design
 
-## Implemented foundation versus proposed model
+## Implemented schema
 
-The `InitialFoundation` migration establishes EF migration history. The Phase 1 migrations add and secure identity, organizations, memberships, invitations, refresh sessions and the mail outbox. `20261107100957_CoreOperations` adds twelve operational tables covering customers, locations, assets and categories, work orders, assignments, status history, checklist templates and items, work-order snapshots, comments and audit logs. The target diagram below also includes tables from later phases.
+The `InitialFoundation` migration establishes EF migration history. The Phase 1 migrations add and secure identity, organizations, memberships, invitations, refresh sessions and the mail outbox. `20261107100957_CoreOperations` adds twelve operational tables covering customers, locations, assets and categories, work orders, assignments, status history, checklist templates and items, work-order snapshots, comments and audit logs. The ER diagram includes collaboration and offline synchronization tables.
 
 Phase 2 references use composite tenant foreign keys. Work orders reference a location within their customer and an asset within that customer/location pair. Snapshot source items must belong to the recorded tenant and template. Relationship and audit foreign keys use restrictive deletion so archiving retains service history.
 
@@ -24,32 +24,33 @@ The forward-only `20261106210629_RevokeUnactivatedAccountSessions` data migratio
 
 Keep a verified pre-upgrade database backup and Data Protection key ring. Rehearse restoration and the full migration chain on a separate database. During rollout, stop the old API from accepting writes, run the migration from the updated image, then start that API and verify readiness, data counts and the intended session revocations. The data migration refuses downgrade to avoid restoring revoked credentials. Use a forward fix or the coordinated backup restore procedure if recovery is required. The earlier Identity migration's down operation drops application tables and belongs only on disposable data.
 
-## Planned table ownership
+## Table ownership
 
 | Phase | Tables | Purpose |
 | --- | --- | --- |
-| 1 | Users, Organizations, OrganizationMemberships, OrganizationInvitations, RefreshTokens | Identity, organizational role boundaries, invitations, sessions; Identity may add framework support tables |
+| 1 | AspNetUsers, Organizations, OrganizationMemberships, OrganizationInvitations, AuthSessions, RefreshCredentials | Identity, organizational role boundaries, invitations, sessions; Identity may add framework support tables |
 | 2 | Customers, ServiceLocations | Customer records and multiple service sites |
 | 2 | Assets, AssetCategories | Equipment identity, location and service history association |
 | 2 | WorkOrders, WorkOrderAssignments, WorkOrderComments, WorkOrderStatusHistories | Core service workflow and auditable assignment/status activity |
 | 2 | ChecklistTemplates, ChecklistTemplateItems, WorkOrderChecklistItems | Reusable templates and immutable per-order snapshots |
 | 2 | AuditLogs | Durable business audit separate from diagnostic logging |
-| 5 | SyncOperations, SyncChangeRecords | Operation receipts/deduplication and authorized incremental changes/tombstones |
+| 5 | SyncReceipts, SyncWorkOrderChanges, SyncWatermarks | Operation receipts/deduplication and authorized incremental changes/tombstones |
 | 6 | WorkOrderAttachments, WorkOrderEvents, InboxNotifications, PushDevices, PushDeliveries | Private files, a transactional work-order outbox, in-app notifications and push delivery tracking |
 
-## Proposed entity relationships
+## Entity relationships
 
 ```mermaid
 erDiagram
-    Users ||--o{ OrganizationMemberships : belongs_through
+    AspNetUsers ||--o{ OrganizationMemberships : belongs_through
     Organizations ||--o{ OrganizationMemberships : contains
     Organizations ||--o{ OrganizationInvitations : issues
-    Users ||--o{ RefreshTokens : has_sessions
+    AspNetUsers ||--o{ AuthSessions : has_sessions
+    AuthSessions ||--o{ RefreshCredentials : rotates
     Organizations ||--o{ Customers : owns
     Customers ||--o{ ServiceLocations : has
     Customers ||--o{ Assets : owns
     ServiceLocations ||--o{ Assets : contains
-    AssetCategories ||--o{ Assets : classifies
+    AssetCategories o|--o{ Assets : classifies
     Customers ||--o{ WorkOrders : requests
     ServiceLocations ||--o{ WorkOrders : hosts
     Assets o|--o{ WorkOrders : optionally_serviced_by
@@ -62,10 +63,12 @@ erDiagram
     WorkOrders ||--o{ WorkOrderChecklistItems : snapshots
     Organizations ||--o{ ChecklistTemplates : owns
     Organizations ||--o{ AuditLogs : records
-    Organizations ||--o{ SyncOperations : deduplicates
-    Organizations ||--o{ SyncChangeRecords : publishes
-    Users ||--o{ Notifications : receives
-    Users ||--o{ DeviceRegistrations : registers
+    Organizations ||--o{ SyncReceipts : deduplicates
+    Organizations ||--o{ SyncWorkOrderChanges : publishes
+    AspNetUsers ||--o{ InboxNotifications : receives
+    AspNetUsers ||--o{ PushDevices : registers
+    WorkOrders ||--o{ WorkOrderEvents : emits
+    InboxNotifications ||--o{ PushDeliveries : delivers
 ```
 
 The diagram omits repeated tenant/actor edges for readability. Tenant IDs, membership checks, and same-customer constraints remain mandatory on every applicable relationship.
@@ -83,10 +86,12 @@ Use UUID primary keys. Tenant-owned records include `TenantId`; `Organizations.I
 | WorkOrderAssignment | WorkOrderId, technician membership/user, IsPrimary, AssignedAt, AssignedByUserId, override reason when applicable |
 | WorkOrderComment | WorkOrderId, author, text, visibility, timestamp |
 | WorkOrderChecklistItem | WorkOrderId, stable item ID, copied label/order/required rule, completion state/actor/time, source template/version for provenance |
-| WorkOrderAttachment | WorkOrderId, private object key, safe original name, validated media type/size, checksum, uploader/time, category |
+| WorkOrderAttachment | `Id` (PK), `TenantId`, `WorkOrderId`, `UploaderId`, `OperationId`, `FileName`, `ContentType`, `Hash` (SHA-256), `Size` (bytes), `CreatedAt`, `Ready`. All columns are required. |
 | AuditLog / status history | Tenant, actor, entity, action/transition, reason, UTC timestamp, safe before/after metadata |
 | SyncReceipt | Tenant, actor, operation UUID, work-order ID, command fingerprint, committed version, client capture time and server receipt time |
 | SyncWorkOrderChange / SyncWatermark | Latest position per tenant/work order and transactional high watermark per tenant |
+
+The attachment service derives the private object key from `TenantId/WorkOrderId/Id` using hyphenless GUIDs. Each attachment references its work order by `(TenantId, WorkOrderId)` and the uploader's membership by `(TenantId, UploaderId)` referencing `(TenantId, UserId)`. Both foreign keys restrict deletion. A unique index on `(TenantId, WorkOrderId, UploaderId, OperationId)` scopes upload retries.
 
 `CreatedAt` and `UpdatedAt` are server-controlled. Preserve deleted/deactivated actors through stable references and safe display snapshots where retention requires history. Do not cascade-delete work orders, attachments metadata, audit entries, or service history when a customer or membership is archived.
 

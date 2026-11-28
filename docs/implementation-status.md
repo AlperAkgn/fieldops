@@ -1,6 +1,6 @@
 # Implementation status
 
-Last updated: 2026-11-20 (Europe/Istanbul).
+Last updated: 2026-11-25 (Europe/Istanbul).
 
 ## Authorization boundary
 
@@ -31,7 +31,7 @@ The revalidation superseded the historical first-run table below. The audit reco
 | 5 | Implemented, native validation deferred | Offline-first synchronization |
 | 6 | Complete, native validation deferred | Real-time, notifications, attachments, scheduling, analytics |
 | 7 | Implemented, hosted CI recheck pending | Quality and hardening |
-| 8 | Not Started | Portfolio and release preparation |
+| 8 | Complete for local portfolio review | Portfolio and release preparation |
 
 ## Phase 0 — Foundation and architecture
 
@@ -258,13 +258,11 @@ Phase 3 was subsequently authorized and implemented against these APIs. [Phase 2
 - The independent re-audit closed P7-01, P7-02, P7-03, P7-05, P7-06 and P7-07. Final remediation resolved P7-04 by arming the existing HTTP budget before routing. It passed two full runs of 267 backend tests, all 17 Edge scenarios and 62 web Vitest cases. P7-09 resolved after updating six published Expo SDK 58 patch releases. A clean install passed Expo compatibility, Doctor 20/20, Android/iOS JavaScript exports and Metro smoke, plus 70 mobile Vitest, 25 Jest and 10 live API integration tests.
 - **P7-08: RESOLVED. DEPENDENCY SECURITY GATE: PASS locally.** On 2026-11-20 the official advisory/API confirmed withdrawal on 2026-11-18 and an update on 2026-11-19. The existing `npm audit --audit-level=high` command exited 0. Full and production-classified audits contain zero High/Critical findings and respectively 30 and 3 Moderate entries, with exit 1 for those Moderate findings. The withdrawn advisory is absent. Dependency files and the audit gate were preserved. [Current CI remediation](phase-7-hosted-ci-remediation.md) · [Historical P7-08 decision](phase-7-picomatch-decision.md)
 - Hosted run `44193183423` failed the web audit before the withdrawal and finished the Docker browser suite 16/17 after healthy services and successful migration/authentication smoke. Its checklist test held the newest event while an older event could refetch the newer order version and cause a local conflict with no Pause POST. The local diagnostic reproduced that timeout. The fixture now gates detail reads during the real API 409 and verifies draft preservation, explicit Reload and versioned Pause recovery. Verification passed the isolated checklist, six related scenarios, two independent full Edge runs of **17/17** (4.0 and 4.1 minutes, zero retries/skips), **62 web Vitest tests**, lint, strict typecheck, formatting and production build. The isolated Compose project passed readiness, migration reapply, normal-limit trusted HTTPS/CORS/CSRF/SMTP/429 smoke and **10 mobile HTTP integration tests**. Original hosted trace/screenshot files were not uploaded and are unavailable. [Current evidence](phase-7-hosted-ci-remediation.md)
-- **WEB CI: BLOCKED pending hosted recheck. DOCKER CI: BLOCKED pending hosted recheck. PHASE 7 HOSTED CI RECHECK READINESS: READY.** Local verification is complete. The last hosted web and Docker jobs remain failed until a new run evaluates the correction.
-- **PHASE 8 READINESS: NOT READY.** A new hosted run and the independent Phase 7 decision remain pending.
+- GitHub subsequently reported successful hosted CI for the remediation and for `d819b59`, the merge commit of PR #7. All four hosted jobs passed on the merge commit. The owner authorized Phase 8 portfolio work from that baseline. [Remediation CI](https://github.com/AlperAkgn/fieldops/actions/runs/44713977533) · [Merged baseline CI](https://github.com/AlperAkgn/fieldops/actions/runs/44716011106)
 
 ## Phase 8 — Portfolio and release preparation
 
-- Completed: foundation README/design/setup only; no release milestone.
-- Pending: final README/architecture/ERD/API polish, real screenshots, development-only synthetic demo seed, clean-checkout demo, deployment/staging guide, hosted CI review, final acceptance/release checklist.
-- Blockers: accepted product/hardening and separate authorization; external deployment/signing/email/push credentials as required.
-- Verification: not run. Plan clean setup/migration/seed, real manager/technician workflows, documentation accuracy and release/restore checks.
-- Next steps: prepare a reviewable release only after prior authorized gates pass.
+- Completed: English portfolio README, architecture/component map, updated ERD, ten sequence diagrams, reviewer ADRs, local/demo/testing and interview guides, operations checklist and nine genuine browser screenshots. The isolated demo provides one workspace with five accounts, ten customers, fifteen service locations, twenty assets and seven orders. [Portfolio report](phase-8-results.md)
+- Local verification passed locked install, Compose setup, migration, repeat seed, HTTPS auth, 267 backend tests, 62 web Vitest, 17 Edge scenarios on the full rerun, 70 mobile Vitest, 25 Jest, 10 HTTPS integration tests, client lint/typechecks/format, web build, Expo compatibility, JavaScript exports and Metro smoke. All 12 diagrams rendered. See the portfolio report for the initial Edge timeout and retained evidence.
+- The npm High threshold passed. Full audits still report Moderate entries. No Phase 8 hosted run was triggered. Native device validation remains **DEFERRED / NOT VERIFIED**. Production deployment remains **NOT REQUESTED**. [Security evidence](security.md#portfolio-verification-boundary)
+- The independent portfolio review reported 451/451 automated tests and 12/12 rendered diagrams. Its gate remained NOT READY on three documentation findings. The developer corrected the attachment runtime description (P8-01), dependency audit guidance (P8-02) and attachment field contract (P8-03). Documentation is ready for independent re-review. Independent closure is pending.

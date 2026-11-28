@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../../backend/Directory.Build.props" />
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../backend/src/FieldOps.Infrastructure/FieldOps.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>

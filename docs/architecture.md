@@ -1,38 +1,59 @@
 # Architecture
 
-## Status and context
-
-Phase 0 establishes the solution, client shells, persistence, health endpoints, containers, and CI. Phase 1 adds identity, organization membership, invitations, and session enforcement. Phase 2 builds the catalog, work orders and audit on those tenant boundaries. [Implementation status](implementation-status.md)
+A service visit is one versioned work order shared by dispatch and an assigned technician. Its status, checklist and assignment must agree across clients. FieldOps puts those rules behind one API and uses durable events to move changes across process and network boundaries.
 
 ## System and dependency direction
 
 ```mermaid
 flowchart LR
-    Web[React admin web] -->|HTTP API| Api[FieldOps.Api]
-    Mobile[Expo technician app] -->|HTTP API| Api
-    Api --> Application[FieldOps.Application]
-    Api --> Infrastructure[FieldOps.Infrastructure]
-    Application --> Domain[FieldOps.Domain]
-    Infrastructure --> Application
-    Infrastructure --> Domain
-    Infrastructure --> DB[(PostgreSQL)]
-    Infrastructure --> Storage[Private S3-compatible storage]
-    Api -->|Authenticated SignalR| Web
-    Api -->|Authenticated SignalR| Mobile
+    Web[React admin] -->|HTTPS| API
+    Mobile[Expo technician app] -->|HTTPS| API
+    Mobile <--> Local[(SQLite with SQLCipher)]
+    subgraph Compose[Local Docker Compose]
+        subgraph Process[ASP.NET Core API process]
+            API[HTTP endpoints] --> Contracts[Application contracts]
+            Contracts --> Domain[Domain rules]
+            API --> Infra[Infrastructure services]
+            Infra --> Contracts
+            Infra --> Domain
+            Workers[Background workers]
+            Hub[SignalR hub]
+            Telemetry[OpenTelemetry]
+        end
+        Infra --> DB[(PostgreSQL)]
+        Infra --> Objects[Private MinIO bucket]
+        DB --- Outbox[Transactional outbox tables]
+        Outbox --> Workers
+        Workers --> Mail[Mailpit SMTP]
+        Workers --> Hub
+    end
+    Workers --> Push[Expo push tickets and receipts]
+    Hub --> Web
+    Hub --> Mobile
+    API --> Telemetry
+    Workers --> Telemetry
+    Telemetry -. optional export .-> OTLP[OTLP receiver]
 ```
 
-API is the composition root and the single deployable backend. Infrastructure depends inward to implement application contracts. Domain does not reference EF Core, ASP.NET, Identity, or UI libraries. Application does not depend on Infrastructure. No service bus, distributed transaction, generic repository, or mediator framework is needed for the foundation.
+The API is the composition root. Application depends on Domain. Infrastructure implements Application contracts. Domain has no EF, Identity or HTTP dependency. SignalR, telemetry and the workers execute in the API process. PostgreSQL stores the outbox in the same transaction as business data. The diagram shows optional external endpoints for push and telemetry. [Ten workflow sequences](workflow-sequences.md)
 
-| Project | Responsibility |
-| --- | --- |
-| `FieldOps.Domain` | Catalog and work-order aggregates, checklist snapshots, state transitions and invariants |
-| `FieldOps.Application` | Use-case interfaces, DTOs, pagination and tenant/actor contracts |
-| `FieldOps.Infrastructure` | Identity, transactional operational services, PostgreSQL/EF Core, migrations and mail delivery |
-| `FieldOps.Api` | HTTP contracts, composition, authentication/policies, safe errors, logging, health and OpenAPI |
-| `apps/admin-web` | React/Vite shell now; administration workflows after authenticated APIs exist |
-| `apps/mobile` | Strict TypeScript/Expo Router shell now; secure technician workflows and offline persistence later |
+## Component map
 
-Use feature-oriented folders within these projects as capabilities arrive. Logical modules will be Identity/Organizations, Customers/Locations, Assets, Work Orders/Checklists, Scheduling, and Notifications/Sync. Keep cross-module invariants explicit instead of creating dozens of empty abstractions.
+| Module | Owns | Collaborates with |
+| --- | --- | --- |
+| Authentication | Identity verification, hashed refresh credentials, family rotation and revocation | Membership and session validation on later requests |
+| Organizations | Workspaces, memberships, invitations and last-owner rule | Policy handlers resolve the actor and current role |
+| Authorization | Named policies, tenant/resource checks, EF filters and write guards | Composite foreign keys enforce ownership across related rows |
+| Customers and locations | Contact records and service addresses | Assets and work orders must reference the same customer and site |
+| Assets | Equipment identity, category and service history | Work orders reference the serviced asset |
+| Work orders | Versions, legal transitions, start/end times, action history and audit | Assignment, availability and required-checklist checks |
+| Checklists and comments | Versioned templates, copied items, completion and visibility | Changes participate in work-order concurrency |
+| Scheduling | Half-open UTC intervals, assignments, overlap checks and reasoned overrides | Organization write lock and structured audit |
+| Collaboration | Committed events, scoped SignalR invalidation and reconnect reads | Clients query the API for current data |
+| Attachments | Reservations, verified content, private object keys and ready state | Authorized access to the order and bounded S3 streams |
+| Notifications | Scoped inbox, device registration, push tickets and receipts | Dispatcher applies retry policy independently of the order write |
+| Offline sync | Ordered local writes, receipt deduplication, authorized changes and cursors | SQLCipher and SecureStore on mobile, PostgreSQL server authority |
+| Observability | Correlated logs, bounded health checks, traces and metrics | Request, query, storage and dispatcher instrumentation |
 
 ## Persistence and transaction model
 
@@ -40,7 +61,7 @@ Use EF Core Code First with the Npgsql provider and PostgreSQL. Match the EF Cor
 
 Phase 0's initial migration is an empty application schema baseline that establishes EF migration history. It does not introduce a fake business record or bring Phase 1 entities forward. Migrations run explicitly as a deployment/development operation, rather than being applied by every API replica during startup.
 
-Each operational command owns a transaction. It acquires the current organization's PostgreSQL row lock, revalidates the actor, and commits business changes, audit and status history together. The same lock serializes catalog archive checks, assignment/reschedule checks and membership changes in that organization. Separate organizations can write concurrently. The coarse lock keeps Phase 2 invariants straightforward and may warrant finer partitioning after workload measurements. Read queries project DTOs with bounded, stable pagination. Change feeds, idempotency receipts and post-commit notifications belong to later phases. [PostgreSQL row-level locks](https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-ROWS)
+Each operational command owns a transaction. It acquires the current organization's PostgreSQL row lock, revalidates the actor, and commits business changes, audit and status history together. The same lock serializes catalog archive checks, assignment/reschedule checks and membership changes in that organization. Separate organizations can write concurrently. The coarse lock keeps Phase 2 invariants straightforward and may warrant finer partitioning after workload measurements. Read queries project DTOs with bounded, stable pagination. Work-order commits also advance the change feed. Sync commands persist their receipts, and workers publish committed events. [PostgreSQL row-level locks](https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-ROWS)
 
 Scheduling and assignment audit compares allowlisted PostgreSQL snapshots before mutation and after the business saves, while the organization lock and transaction remain active. The audit insert and commit follow those saves. Failure rolls back the entire transaction. Typed immutable metadata is serialized into one nullable jsonb column, and audit rows are append-only through EF guards and a database trigger. [Npgsql JSON mapping](https://www.npgsql.org/efcore/mapping/json.html)
 
@@ -48,23 +69,25 @@ Scheduling and assignment audit compares allowlisted PostgreSQL snapshots before
 
 Shared database and shared schema are the initial operating model. User identity is global; role/status are organizational membership facts. An active tenant is validated against the authenticated user's current membership and bound to the request. Token tenant claims alone do not prove current membership or permissions after deactivation.
 
-Future defense layers are authenticated policies, explicit tenant-scoped queries, EF query filters, write guards that stamp/check TenantId, resource checks, and database composite tenant foreign keys. EF filters are useful defaults but can be bypassed and do not replace the other layers; see [EF Core query filters](https://learn.microsoft.com/en-us/ef/core/querying/filters). Background workers use explicit validated tenant/actor context and do not inherit arbitrary web request state. Storage, sync cursors, notification devices, and SignalR audiences obey the same boundary.
+Enforcement combines authenticated policies, explicit tenant-scoped queries, EF query filters, write guards that stamp/check TenantId, resource checks, and database composite tenant foreign keys. EF filters are useful defaults but can be bypassed and do not replace the other layers; see [EF Core query filters](https://learn.microsoft.com/en-us/ef/core/querying/filters). Background workers use explicit validated tenant/actor context and do not inherit arbitrary web request state. Storage, sync cursors, notification devices, and SignalR audiences obey the same boundary.
 
 ## Client architecture
 
 Use npm workspaces with independent applications and a committed lockfile. Do not force React Native and React DOM to use incompatible versions for superficial monorepo uniformity. Follow Expo's SDK-compatible native package set; see the [Expo compatibility matrix](https://docs.expo.dev/versions/latest/).
 
-TanStack Query owns remote server state. Form libraries and validation arrive with real forms. Expo Router owns mobile navigation; React Router owns web routing when administration routes arrive. Keep UI-only state local; introduce Zustand only for demonstrated shared client state. English message dictionaries make later localization additive. Feature-specific dependencies such as SQLite, SecureStore, notifications, image picker, location, charts, and advanced UI components arrive with their use cases.
+TanStack Query owns remote server state. React Router and Expo Router own navigation. Web forms use React Hook Form and Zod. Native offline reads and pending edits are scoped to the current user and workspace.
 
 Phase 0 screens expose real API health and useful connection/error feedback. They do not pretend that login, work orders, metrics, or sync exist. Mobile API origins must be reachable from the physical device; `localhost` addresses the device itself.
 
 ## Runtime, errors, and operations
 
-Separate process liveness from PostgreSQL readiness. Readiness uses bounded database connection/command timeouts and drives the Docker API healthcheck. Health output must not include database addresses, exception details, or secrets; the [ASP.NET Core health checks guidance](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/health-checks?view=aspnetcore-10.0) explains their separate roles. Development OpenAPI describes the implemented GET probes and their typed 200/503 responses; operational product routes will use `/api/v1`.
+Separate process liveness from PostgreSQL readiness. Readiness uses bounded database connection/command timeouts and drives the Docker API healthcheck. Health output must not include database addresses, exception details, or secrets; the [ASP.NET Core health checks guidance](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/health-checks?view=aspnetcore-10.0) explains their separate roles. Development OpenAPI describes the health probes and the versioned product routes under `/api/v1`.
 
-Use ProblemDetails for safe errors and structured technical logs with request correlation. Never log request bodies or authentication credentials by default. As tenant features arrive, enrich logs with validated tenant/user identifiers and operation/result/duration. Keep business audit records independent of application logs.
+Use ProblemDetails for safe errors and structured technical logs with request correlation. Never log request bodies or authentication credentials by default. Request logs include the operation, outcome, duration and authenticated tenant ID when available. Keep business audit records independent of application logs.
 
-Docker Compose provides local PostgreSQL, API, and MinIO infrastructure. MinIO availability is not an implemented upload feature; [ADR 0002](adr/0002-local-object-storage.md) records its archived-upstream limitation and local source-build decision. CI restores locked dependencies and runs backend build/format/tests plus client lint/typecheck/build/tests. External cloud deployment, push credentials, production email, backups, and release signing require later operational setup. [deployment.md](deployment.md) documents the actual local commands and boundaries.
+The API validates JPEG, PNG and PDF uploads and writes the bytes to a private S3-compatible bucket (MinIO in local Compose). PostgreSQL tracks the reservation and exposes it to readers only after the upload commits as ready. For each download the API checks access to the work order before streaming the original bytes. The admin web uses that same authorized response for image previews and file downloads. [Attachment routes](api.md#phase-6-collaboration-routes) · [Local MinIO decision and upstream limitation](adr/0002-local-object-storage.md)
+
+Docker Compose runs the local API and its dependencies. CI restores locked dependencies and runs backend build/format/tests plus client lint/typecheck/build/tests. External cloud deployment, push credentials, production email, backups, and release signing require later operational setup. [deployment.md](deployment.md) documents the actual local commands and boundaries.
 
 ## Alternatives and evolution
 
@@ -76,7 +99,7 @@ The React application uses declarative React Router routes, TanStack Query for s
 
 Features are organized under `apps/admin-web/src/pages`, with shared transport/contracts/session helpers under `api` and reusable primitives under `components`. The API client owns memory-only credentials, serialized cookie operations, CSRF, cancellation and tenant-generation checks. Pages contain no direct refresh-token handling. Work-order mutations carry the latest aggregate version and require user retry after conflicts; archive operations preserve service history.
 
-The only backend additions are `IReportingReader` in Application, its EF implementation in Infrastructure, and policy-protected read endpoints in API. Domain rules and the Phase 1/2 write transaction boundaries are unchanged. Aggregate reports use PostgreSQL repeatable read so counts and charts describe one committed snapshot. Technician lookup deliberately exposes fewer fields than owner-only membership administration.
+The Phase 3 reporting additions were `IReportingReader` in Application, its EF implementation in Infrastructure, and policy-protected read endpoints in API. Domain rules and the Phase 1/2 write transaction boundaries are unchanged. Aggregate reports use PostgreSQL repeatable read so counts and charts describe one committed snapshot. Technician lookup deliberately exposes fewer fields than owner-only membership administration.
 
 Phase 3 delivered daily/weekly scheduling and bounded operational reports. Phase 6 extends those workflows with live refresh, workspace time zones, reschedule proposals and additional metrics.
 

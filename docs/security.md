@@ -108,3 +108,25 @@ Work-order files are private objects. The API validates declared type, signature
 Hosted API startup requires explicit hosts, PostgreSQL certificate and hostname verification, a persistent data-protection key path and TLS SMTP. Configured browser origins and object storage use HTTPS. Forwarded scheme and client IP are accepted from explicitly trusted direct proxies for one hop. Source IP before authentication and the existing actor-based rate-limit partitions remain the application controls. The API sends `nosniff`, referrer and frame restrictions, and hosted HTTPS responses can carry HSTS. OpenAPI is limited to Development, and health probes return coarse status. [Configuration and operations](operations.md#deployment-configuration-checklist)
 
 API telemetry uses route templates and bounded metric fields. Capture of the incoming URL, cookies, credentials, SQL, and operational payloads stays disabled. Tenant IDs appear only in access-controlled request logs. Provider and database failures are classified without forwarding stack traces to callers. Phase 5 cursor and Phase 6 notification/attachment authorization are unchanged by the telemetry layer. [Signals and alert triage](operations.md#signals-and-alert-triage)
+
+## Portfolio verification boundary
+
+The portfolio runs on a dedicated local Compose project. Its seeder requires Development, a fixed loopback database endpoint, a dedicated database and a PostgreSQL marker. Generated credentials and certificate keys stay under ignored `artifacts/portfolio/`. Seeded accounts are pre-activated in this dedicated database. The backend registration and invitation workflows retain their existing checks.
+
+On 2026-11-25, the official record still showed that GHSA-fc5q-39xc-vjpf was withdrawn on November 18 and updated on November 19. The fresh audit omits that advisory. The high-threshold gate exited 0. Both full audit modes returned exit 1 for Moderate findings, with 30 entries across all dependencies and three after `--omit=dev`. Counts include affected dependents. Both reports contain zero High and Critical entries. [Official withdrawal](https://github.com/advisories/GHSA-fc5q-39xc-vjpf)
+
+| Advisory | Observed scope and limits | Remediation availability |
+| --- | --- | --- |
+| [GHSA-3g3m-2fjr-6pw4](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4) | `glob` appears on build/test branches only in this npm audit. The advisory concerns cancellation during filesystem traversal. The app does not offer a glob-walking API. | Upstream lists 14.0.2. Adopting it through affected parent ranges requires toolchain compatibility verification. |
+| [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249) | `minimatch` reaches the production-classified npm graph via `expo → @expo/fingerprint`. That path performs build tooling work. No application source path in the web, mobile or ASP.NET runtime calls this parser with user-supplied patterns. The advisory requires caller-controlled pattern processing under specific optimization settings. | Upstream lists 11.0.1. Expo's dependency range needs a compatible upstream update and regression run. |
+
+| Boundary | Status |
+| --- | --- |
+| Physical Android/iOS | DEFERRED / NOT VERIFIED |
+| Real Expo, APNs and FCM delivery | NOT VERIFIED |
+| Native PDF viewing | NOT VERIFIED |
+| Production deployment | NOT REQUESTED |
+| Production performance and multi-replica SignalR | NOT VERIFIED |
+| Comprehensive container-image CVE scan | NOT VERIFIED |
+
+Local MinIO is pinned to an archived upstream release. Attachment format checks have a different purpose from malware scanning. Backup evidence is the isolated PostgreSQL restore previously documented. Coordinated database, object-store and key-ring restoration still requires a representative environment. [Operations and recovery](operations.md)

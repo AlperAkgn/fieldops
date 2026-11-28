@@ -2,7 +2,7 @@
 
 ## Current scope
 
-The local stack runs the FieldOps API, PostgreSQL, Mailpit, and MinIO. The admin web and Expo development server run on the host.
+The local stack runs the FieldOps API, PostgreSQL, Mailpit, and MinIO. The admin web and Expo development server run on the host. Use the [portfolio setup](local-development.md) to start a separate stack with synthetic records and generated credentials.
 
 See [FieldOps operations and recovery](operations.md) for hosted configuration, optional OTLP export, the isolated benchmarks, and recovery guidance.
 

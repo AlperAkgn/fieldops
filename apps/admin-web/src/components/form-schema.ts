@@ -34,6 +34,7 @@ export function formSchema(fields: Field[]) {
         'Enter a valid email address.',
       );
     if (field.name === 'password' || field.name === 'newPassword') schema = passwordRule;
+    if (field.name === 'newPassword') schema = schema.max(128, 'Use at most 128 characters.');
     if (field.type === 'number')
       schema = schema.refine(
         (value) => !value || Number.isFinite(Number(value)),

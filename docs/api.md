@@ -55,7 +55,7 @@ Audit scheduling and assignment records include read-only `metadata` with `previ
 
 The existing `scheduled`, `rescheduled`, `assignments_changed` and `availability_overridden` actions retain their names. An override action and its scheduling or assignment action describe the same command and carry the same metadata, version and timestamp. The override row retains its reason. Audit metadata is derived from database snapshots within the business transaction. Request bodies cannot supply it.
 
-An ordinary registration opens an organization. An invitation is accepted from a signed-in, verified account. Email messages supply the values for confirmation, reset, and invitation acceptance. The local inbox is available through Mailpit. [Local setup](deployment.md)
+An ordinary registration opens an organization. An invitation is accepted from a signed-in, verified account. Email messages supply the values for confirmation, reset, and invitation acceptance. For password recovery, enter the user ID and full Base64URL token from the same reset email on the admin web reset form within one hour. A new request issues another token. A successful reset invalidates all previously issued reset tokens for that account. Password-policy failures after token validation return `invalid_password`. The local inbox is available through Mailpit. [Local setup](deployment.md)
 
 ## Operational conventions
 

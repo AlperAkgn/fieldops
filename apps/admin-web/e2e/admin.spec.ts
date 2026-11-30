@@ -70,10 +70,15 @@ async function join(member: { email: string; tokens: Tokens }, role: string) {
     member.tokens,
   )) as Tokens;
 }
-async function signIn(page: Page, email: string, organization?: string) {
+async function signIn(
+  page: Page,
+  email: string,
+  organization?: string,
+  currentPassword = password,
+) {
   await page.goto('/login');
   await page.getByLabel(/^Email address/).fill(email);
-  await page.getByLabel(/^Password/).fill(password);
+  await page.getByLabel(/^Password/).fill(currentPassword);
   await page.getByRole('button', { name: 'Sign in to workspace' }).click();
   await expect(page.getByLabel('Active organization')).toBeVisible();
   if (organization) {
@@ -983,37 +988,61 @@ test('schedule conflicts require an explicit override and retain before/after au
   await expect(page.locator('.audit-changes').first()).toContainText('2027-01-11T11:30:00');
 });
 
-test('registration, activation and password recovery use real email delivery', async ({ page }) => {
-  const email = `browser-${suffix}@fieldops.test`;
-  await page.goto('/register');
-  await page.getByLabel(/^Your name/).fill('Browser Account');
-  await page.getByLabel(/^Organization name/).fill('Browser Workspace');
-  await page.getByLabel(/^Work email/).fill(email);
-  await page.getByRole('button', { name: 'Create workspace', exact: true }).click();
-  await expect(page.getByText('Check your inbox')).toBeVisible();
-  const confirmation = await mail(email, 'Confirm');
-  await page.getByRole('link', { name: 'Activate account', exact: true }).click();
-  await page.getByLabel(/^User ID/).fill(confirmation.userId!);
-  await page.getByLabel(/^Activation token/).fill(confirmation.token!);
-  await page.getByLabel(/^New password/).fill(password);
-  await page.getByRole('button', { name: 'Activate account', exact: true }).click();
-  await expect(page.getByText('Request completed', { exact: true })).toBeVisible();
-  await page.goto('/forgot-password');
-  await page.getByLabel(/^Email address/).fill(email);
-  await page.getByRole('button', { name: 'Send reset instructions', exact: true }).click();
-  await expect(page.getByText('Request completed', { exact: true })).toBeVisible();
-  const reset = await mail(email, 'password reset');
-  await page.goto('/reset-password');
-  await page.getByLabel(/^User ID/).fill(reset.userId!);
-  await page.getByLabel(/^Reset token/).fill(reset.token!);
-  await page.getByLabel(/^New password/).fill(password);
-  await page.getByRole('button', { name: 'Reset password', exact: true }).click();
-  await expect(page.getByText('Request completed', { exact: true })).toBeVisible();
-  await signIn(page, email);
-  await expect(
-    page.getByRole('heading', { name: 'A clear view of the work ahead.' }),
-  ).toBeVisible();
-});
+for (const resetMethod of ['manual entry', 'encoded query'] as const) {
+  test(`registration, activation and password recovery use real email delivery and ${resetMethod}`, async ({
+    page,
+  }) => {
+    const email = `browser-${suffix}@fieldops.test`;
+    await page.goto('/register');
+    await page.getByLabel(/^Your name/).fill('Browser Account');
+    await page.getByLabel(/^Organization name/).fill('Browser Workspace');
+    await page.getByLabel(/^Work email/).fill(email);
+    await page.getByRole('button', { name: 'Create workspace', exact: true }).click();
+    await expect(page.getByText('Check your inbox')).toBeVisible();
+    const confirmation = await mail(email, 'Confirm');
+    await page.getByRole('link', { name: 'Activate account', exact: true }).click();
+    await page.getByLabel(/^User ID/).fill(confirmation.userId!);
+    await page.getByLabel(/^Activation token/).fill(confirmation.token!);
+    await page.getByLabel(/^New password/).fill(password);
+    await page.getByRole('button', { name: 'Activate account', exact: true }).click();
+    await expect(page.getByText('Request completed', { exact: true })).toBeVisible();
+    await page.goto('/forgot-password');
+    await page.getByLabel(/^Email address/).fill(email);
+    await page.getByRole('button', { name: 'Send reset instructions', exact: true }).click();
+    await expect(page.getByText('Request completed', { exact: true })).toBeVisible();
+    const reset = await mail(email, 'password reset');
+    if (resetMethod === 'manual entry') {
+      await page.getByRole('link', { name: 'Reset password', exact: true }).click();
+      await page.getByLabel(/^User ID/).fill(` ${reset.userId!} `);
+      await page.getByLabel(/^Reset token/).fill(`\n${reset.token!}\n`);
+    } else {
+      // The email supplies manual values. Exercise the route's existing query support
+      // with a real token and percent-encoded characters, even in a Base64URL value.
+      const token = reset.token!;
+      const firstByte = token.charCodeAt(0).toString(16);
+      await page.goto(
+        `/reset-password?userId=${reset.userId!}&token=%${firstByte}${token.slice(1)}`,
+      );
+      await expect(page).toHaveURL(/\/reset-password$/);
+    }
+    const newPassword = 'Recovered-Browser-Password-43!';
+    await page.getByLabel(/^New password/).fill(newPassword);
+    await page.getByRole('button', { name: 'Reset password', exact: true }).click();
+    await expect(page.getByText('Request completed', { exact: true })).toBeVisible();
+    const oldLogin = await setup.post(`${apiOrigin}/api/v1/auth/login`, {
+      data: { email, password },
+    });
+    expect(oldLogin.status()).toBe(401);
+    const replay = await setup.post(`${apiOrigin}/api/v1/auth/reset-password`, {
+      data: { ...reset, newPassword },
+    });
+    expect(replay.status()).toBe(400);
+    await signIn(page, email, undefined, newPassword);
+    await expect(
+      page.getByRole('heading', { name: 'A clear view of the work ahead.' }),
+    ).toBeVisible();
+  });
+}
 
 test('organization switch clears cached customer data and retains secure login', async ({
   page,

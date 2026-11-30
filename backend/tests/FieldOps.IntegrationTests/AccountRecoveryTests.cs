@@ -3,7 +3,10 @@ using System.Net.Http.Json;
 using System.Data;
 using FieldOps.Application.Identity;
 using FieldOps.Domain.Organizations;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Npgsql;
 
 namespace FieldOps.IntegrationTests;
@@ -26,13 +29,23 @@ public sealed class AccountRecoveryTests : IdentityTestBase
         Assert.DoesNotContain(Emails.Messages, message => message.ToEmail == "absent@example.test");
         Assert.False(await InDatabaseAsync(context => context.OutboundEmails.AnyAsync(message => message.ToEmail == "absent@example.test")));
         var token = MessageValue(email, "Token:");
+        using var weak = await Client.PostAsJsonAsync("/api/v1/auth/reset-password", new
+        {
+            userId = account.Tokens.UserId,
+            token,
+            newPassword = "alllowercasecharacters"
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, weak.StatusCode);
+        Assert.Equal("invalid_password", (await ReadJsonAsync(weak))["code"]!.GetValue<string>());
+
         using var invalid = await Client.PostAsJsonAsync("/api/v1/auth/reset-password", new
         {
             userId = account.Tokens.UserId,
-            token = "invalid-reset-token",
-            newPassword = "New-Valid-Test-Password-43!"
+            token = "QUJDRA",
+            newPassword = "alllowercasecharacters"
         });
         Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        Assert.Equal("invalid_reset", (await ReadJsonAsync(invalid))["code"]!.GetValue<string>());
 
         using var reset = await Client.PostAsJsonAsync("/api/v1/auth/reset-password", new
         {
@@ -60,6 +73,49 @@ public sealed class AccountRecoveryTests : IdentityTestBase
             newPassword = "Another-Valid-Test-Password-44!"
         });
         Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
+    }
+
+    [Fact]
+    public async Task PasswordResetRejectsExpiredMalformedAndMismatchedTokens()
+    {
+        var account = await RegisterAsync();
+        var other = await RegisterAsync();
+        using var request = await Client.PostAsJsonAsync("/api/v1/auth/forgot-password", new { account.Email });
+        Assert.Equal(HttpStatusCode.Accepted, request.StatusCode);
+        var token = MessageValue(await DeliveredEmailAsync(account.Email, "reset"), "Token:");
+        using var newerRequest = await Client.PostAsJsonAsync("/api/v1/auth/forgot-password", new { account.Email });
+        Assert.Equal(HttpStatusCode.Accepted, newerRequest.StatusCode);
+        var newerToken = MessageValue(await DeliveredEmailAsync(account.Email, "reset"), "Token:");
+        Assert.True(token != newerToken, "Each request issues a fresh token.");
+        var userId = account.Tokens.UserId;
+        const string newPassword = "New-Valid-Test-Password-43!";
+
+        async Task RejectAsync(Guid target, string candidate)
+        {
+            using var response = await Client.PostAsJsonAsync("/api/v1/auth/reset-password",
+                new { userId = target, token = candidate, newPassword });
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        }
+
+        await RejectAsync(other.Tokens.UserId, token);
+        await RejectAsync(userId, "malformed+/=% token");
+
+        var options = Factory.Services.GetRequiredService<IOptions<DataProtectionTokenProviderOptions>>().Value;
+        var lifetime = options.TokenLifespan;
+        Assert.Equal(TimeSpan.FromHours(1), lifetime);
+        try
+        {
+            // Apply the same expiry check without waiting for a real token to age.
+            options.TokenLifespan = TimeSpan.Zero;
+            await RejectAsync(userId, token);
+        }
+        finally
+        {
+            options.TokenLifespan = lifetime;
+        }
+        using var reset = await Client.PostAsJsonAsync("/api/v1/auth/reset-password", new { userId, token, newPassword });
+        Assert.Equal(HttpStatusCode.NoContent, reset.StatusCode);
+        await RejectAsync(userId, newerToken);
     }
 
     [Fact]

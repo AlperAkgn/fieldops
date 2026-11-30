@@ -299,7 +299,15 @@ internal sealed class IdentityService(FieldOpsDbContext database, UserManager<Fi
         var user = await LockUserAsync(userId, cancellationToken);
         if (user is null || !user.IsActive || !user.EmailConfirmed) throw InvalidAccountToken();
         var result = await users.ResetPasswordAsync(user, decoded, newPassword);
-        if (!result.Succeeded) throw Invalid("invalid_reset", "The token is invalid or expired, or the new password does not meet the password policy.");
+        if (!result.Succeeded)
+        {
+            // Identity validates the reset token before running password validators.
+            if (result.Errors.Any(error => error.Code is nameof(IdentityErrorDescriber.PasswordTooShort)
+                    or nameof(IdentityErrorDescriber.PasswordRequiresUpper) or nameof(IdentityErrorDescriber.PasswordRequiresLower)
+                    or nameof(IdentityErrorDescriber.PasswordRequiresDigit) or nameof(IdentityErrorDescriber.PasswordRequiresNonAlphanumeric)))
+                throw Invalid("invalid_password", "Use a password with upper and lowercase letters, a digit, and a symbol.");
+            throw Invalid("invalid_reset", "The reset token is invalid or expired. Request new reset instructions and try again.");
+        }
         await RevokeUserSessionsAsync(user.Id, "password_reset", cancellationToken);
         await transaction.CommitAsync(cancellationToken);
     }

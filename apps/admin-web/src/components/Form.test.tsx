@@ -73,6 +73,11 @@ describe('operational form validation', () => {
     expect(passwordRule.safeParse('OnlyLettersPassword').success).toBe(false);
     expect(passwordRule.parse(' Strong-Password-42! ')).toBe(' Strong-Password-42! ');
   });
+  it('enforces the API length limit for a new password', () => {
+    const schema = formSchema([{ name: 'newPassword', label: 'New password', type: 'password' }]);
+    expect(schema.safeParse({ newPassword: 'A1!'.padEnd(128, 'a') }).success).toBe(true);
+    expect(schema.safeParse({ newPassword: 'A1!'.padEnd(129, 'a') }).success).toBe(false);
+  });
   it('preserves nullable patches and immutable location ownership', () => {
     expect(
       catalogBody(

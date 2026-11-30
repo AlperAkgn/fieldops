@@ -56,7 +56,7 @@ const configs: Record<string, { title: string; text: string; submit: string; fie
   },
   'reset-password': {
     title: 'A fresh start.',
-    text: 'Enter the details from your password reset email.',
+    text: 'Copy the User ID and Token values from the same password reset email.',
     submit: 'Reset password',
     fields: [
       { name: 'userId', label: 'User ID', required: true },
@@ -66,7 +66,7 @@ const configs: Record<string, { title: string; text: string; submit: string; fie
         label: 'New password',
         type: 'password',
         required: true,
-        help: '12+ characters, uppercase, lowercase, number and symbol.',
+        help: '12–128 characters, uppercase, lowercase, number and symbol.',
       },
     ],
   },
@@ -177,10 +177,25 @@ export function AuthPage({ mode }: { mode: string }) {
               <p>
                 {mode === 'register'
                   ? 'Use the activation details in your email to finish setting up your account.'
-                  : 'Follow the email instructions or return to sign in.'}
+                  : mode === 'forgot-password'
+                    ? 'If the email arrives, use its User ID and Token within one hour.'
+                    : 'Follow the email instructions or return to sign in.'}
               </p>
-              <Link className="btn primary" to={mode === 'register' ? '/activate' : '/login'}>
-                {mode === 'register' ? 'Activate account' : 'Sign in'}
+              <Link
+                className="btn primary"
+                to={
+                  mode === 'register'
+                    ? '/activate'
+                    : mode === 'forgot-password'
+                      ? '/reset-password'
+                      : '/login'
+                }
+              >
+                {mode === 'register'
+                  ? 'Activate account'
+                  : mode === 'forgot-password'
+                    ? 'Reset password'
+                    : 'Sign in'}
               </Link>
             </div>
           ) : (
